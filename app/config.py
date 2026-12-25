@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     github_default_repo_url: str = Field(default="", alias="GITHUB_DEFAULT_REPO_URL")
     github_token: str = Field(default="", alias="GITHUB_TOKEN")
 
+    # Host names the API answers to (comma-separated). Limits DNS rebinding attacks.
+    allowed_hosts: str = Field(default="localhost,127.0.0.1", alias="ALLOWED_HOSTS")
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
     @property

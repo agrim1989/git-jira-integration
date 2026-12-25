@@ -46,7 +46,7 @@ uvicorn app.main:app --reload --port 8000
 - Web UI: http://localhost:8000/ui/
 - API docs: http://localhost:8000/docs
 
-> **Security:** this is a local development tool. The API has no authentication, and `/settings` returns the saved tokens. Don't expose it to a network or deploy it publicly.
+> **Security:** this is a local development tool. The API has no login, so don't expose it to a network or deploy it publicly. It never returns saved tokens, rejects requests from other websites, and answers only to `localhost` and `127.0.0.1` unless you set `ALLOWED_HOSTS`.
 
 ## Configuration
 
@@ -55,6 +55,7 @@ uvicorn app.main:app --reload --port 8000
 | `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN` | All Jira features |
 | `GROQ_API_KEY`, `GROQ_MODEL` | AI solutions and code generation |
 | `GITHUB_TOKEN`, `GITHUB_DEFAULT_REPO_URL` | Branches and pull requests |
+| `ALLOWED_HOSTS` | Host names the API answers to (default `localhost,127.0.0.1`) |
 | `MCP_SERVERS_JSON`, `DEFAULT_MCP_SERVER_KEY` | Solutions from an MCP server instead of Groq |
 
 See [.env.example](.env.example) for the format.

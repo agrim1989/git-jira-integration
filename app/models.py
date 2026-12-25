@@ -144,6 +144,14 @@ class SettingsRequest(BaseModel):
     github_token: str | None = None
 
 
+class SettingsStatus(BaseModel):
+    """Current settings. Reports whether tokens are saved, never their values."""
+    jira_url: str
+    jira_username: str
+    jira_api_token_set: bool
+    github_token_set: bool
+
+
 class SettingsResponse(BaseModel):
     """Response after saving settings"""
     success: bool

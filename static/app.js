@@ -221,20 +221,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function bootApp() {
         initEditor();
-        const creds = localStorage.getItem('jira_mcp_creds');
-        if (creds) {
-            try {
-                const parsed = JSON.parse(creds);
-                document.getElementById('jira-url').value = parsed.jira_url || '';
-                document.getElementById('jira-email').value = parsed.jira_username || '';
-                document.getElementById('jira-token').value = parsed.jira_api_token || '';
-            } catch (e) { }
-        }
+        // Earlier versions kept tokens in the browser. Remove any that are left.
+        localStorage.removeItem('jira_mcp_creds');
 
         try {
             const res = await fetch(`${API_BASE}/health`);
             const data = await res.json();
-            if (!data.jira_configured && (!creds || !JSON.parse(creds).jira_url)) {
+            if (!data.jira_configured) {
                 openSettings();
             } else {
                 fetchTicketsList();
@@ -387,6 +380,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Show whether a token is saved without ever loading its value into the page.
+    function showTokenStatus(id, isSaved, emptyPlaceholder) {
+        const input = document.getElementById(id);
+        input.value = '';
+        input.dataset.saved = isSaved ? 'true' : '';
+        input.placeholder = isSaved ? 'Saved. Leave blank to keep it.' : emptyPlaceholder;
+    }
+
     async function openSettings() {
         try {
             const res = await fetch(`${API_BASE}/settings`);
@@ -394,20 +395,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const bSettings = await res.json();
                 if (!document.getElementById('jira-url').value) document.getElementById('jira-url').value = bSettings.jira_url || '';
                 if (!document.getElementById('jira-email').value) document.getElementById('jira-email').value = bSettings.jira_username || '';
-                if (!document.getElementById('jira-token').value) document.getElementById('jira-token').value = bSettings.jira_api_token || '';
-                if (!document.getElementById('github-token').value) document.getElementById('github-token').value = bSettings.github_token || '';
+                showTokenStatus('jira-token', bSettings.jira_api_token_set, 'ATATT3xF...');
+                showTokenStatus('github-token', bSettings.github_token_set, 'ghp_...');
             }
         } catch (e) {
             console.error("Could not fetch settings from backend", e);
         }
 
-        const saved = JSON.parse(localStorage.getItem('jira_mcp_creds'));
-        if (saved) {
-            if (!document.getElementById('jira-url').value) document.getElementById('jira-url').value = saved.jira_url || '';
-            if (!document.getElementById('jira-email').value) document.getElementById('jira-email').value = saved.jira_username || '';
-            if (!document.getElementById('jira-token').value) document.getElementById('jira-token').value = saved.jira_api_token || '';
-            if (!document.getElementById('github-token').value) document.getElementById('github-token').value = saved.github_token || '';
-        }
         settingsModal.classList.remove('hidden');
     }
 
@@ -418,10 +412,11 @@ document.addEventListener('DOMContentLoaded', () => {
     async function saveSettings() {
         const url = document.getElementById('jira-url').value;
         const email = document.getElementById('jira-email').value;
-        const token = document.getElementById('jira-token').value;
+        const tokenInput = document.getElementById('jira-token');
+        const token = tokenInput.value;
         const ghToken = document.getElementById('github-token').value;
 
-        if (!url || !email || !token) {
+        if (!url || !email || (!token && !tokenInput.dataset.saved)) {
             showToast("Please fill all required Jira fields", "error");
             return;
         }
@@ -429,7 +424,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const payload = {
             jira_url: url,
             jira_username: email,
-            jira_api_token: token,
+            jira_api_token: token || null,
             github_token: ghToken || null
         };
 
@@ -444,14 +439,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify(payload)
             });
 
-            if (!res.ok) throw new Error("Failed to save settings");
-
-            localStorage.setItem('jira_mcp_creds', JSON.stringify({
-                jira_url: url,
-                jira_username: email,
-                jira_api_token: token,
-                github_token: ghToken
-            }));
+            if (!res.ok) {
+                const error = await res.json().catch(() => ({}));
+                throw new Error(typeof error.detail === 'string' ? error.detail : "Failed to save settings");
+            }
 
             showToast("Credentials saved successfully!", "success");
             closeSettings();

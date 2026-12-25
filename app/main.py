@@ -9,7 +9,7 @@ dotenv.load_dotenv()
 logging.getLogger("app").setLevel(logging.INFO)
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 import os
@@ -17,6 +17,7 @@ import logging
 
 from app.config import settings
 from app.routers import github_flow, solution, tickets
+from app.security import block_cross_site_requests
 
 
 @asynccontextmanager
@@ -30,12 +31,11 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+# The UI is served from this app, so no other origin needs access.
+app.middleware("http")(block_cross_site_requests)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    TrustedHostMiddleware,
+    allowed_hosts=[h.strip() for h in settings.allowed_hosts.split(",") if h.strip()],
 )
 
 app.include_router(tickets.router)
@@ -55,17 +55,17 @@ def index_redirect():
 
 
 # Import inline to avoid circular import issues
-from app.models import SettingsRequest, SettingsResponse
+from app.models import SettingsRequest, SettingsResponse, SettingsStatus
 import httpx
 
-@app.get("/settings", response_model=SettingsRequest)
+@app.get("/settings", response_model=SettingsStatus)
 def get_settings():
-    """Get current configured credentials."""
-    return SettingsRequest(
+    """Get the current settings. Tokens are never returned, only whether they are saved."""
+    return SettingsStatus(
         jira_url=settings.jira_url,
         jira_username=settings.jira_username,
-        jira_api_token=settings.jira_api_token,
-        github_token=settings.github_token,
+        jira_api_token_set=bool(settings.jira_api_token),
+        github_token_set=bool(settings.github_token),
     )
 
 @app.post("/settings", response_model=SettingsResponse)
@@ -78,6 +78,12 @@ def update_settings(body: SettingsRequest):
     url = body.jira_url.rstrip('/') if body.jira_url else settings.jira_url
     username = body.jira_username if body.jira_username else settings.jira_username
     token = body.jira_api_token if body.jira_api_token else settings.jira_api_token
+
+    # Never send the saved token to a different server or account.
+    account_changed = (url, username) != (settings.jira_url.rstrip('/'), settings.jira_username)
+    if account_changed and settings.jira_api_token and not body.jira_api_token:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Enter the Jira API token again to change the Jira URL or email.")
 
     if url and username and token:
         try:
