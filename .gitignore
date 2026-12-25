@@ -16,9 +16,3 @@ dist/
 .idea/
 *.log
 logs/
-
-# Testing files and directories
-tests/
-test_*.py
-*_test.py
-test.py

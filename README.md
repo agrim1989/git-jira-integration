@@ -1,41 +1,112 @@
-# Jira/Confluence MCP integration
+# Git-Jira Integration
 
-This folder holds config and docs to run the [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) MCP server and connect it to Cursor (and optionally Claude Code, Copilot, Amazon Q) so the AI chat can use Jira and Confluence tools.
+[![CI](https://github.com/agrim1989/git-jira-integration/actions/workflows/ci.yml/badge.svg)](https://github.com/agrim1989/git-jira-integration/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+Connect Jira, GitHub, and AI assistants. This project provides two custom [MCP](https://modelcontextprotocol.io) servers and a FastAPI service that can turn a Jira ticket into a proposed solution, a branch, and a pull request.
+
+## Features
+
+- **Jira MCP server:** search, read, create, update, and comment on issues from an MCP client such as Cursor or Claude.
+- **GitHub MCP server:** commit and push changes, open pull requests, and check whether one exists.
+- **Solution API:** generate an approach plan for a ticket with Groq, or with any MCP server you configure.
+- **Jira publishing:** post the solution as a comment and create sub-tasks for stories and epics.
+- **Ticket to pull request:** create a branch named after the ticket, generate code, push it, open a pull request, and link it in Jira.
+- **Web UI:** a small browser interface served at `/ui`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    IDE[Cursor / Claude] -->|MCP| JM[Jira MCP server]
+    IDE -->|MCP| GM[GitHub MCP server]
+    UI[Web UI] --> API[FastAPI service]
+    JM --> J[(Jira)]
+    GM --> G[(GitHub)]
+    API --> J
+    API --> G
+    API --> L[Groq]
+    API -->|MCP| S[Your MCP server]
+```
 
 ## Quick start
 
-1. **Read** [SETUP_GUIDE.md](./SETUP_GUIDE.md) for:
-   - How the "agent" is invoked from each AI tool's chat
-   - Bringing up mcp-atlassian (uvx / Docker / pip)
-   - Connecting the MCP server to Cursor and other tools
+Requires Python 3.12, Git, and a [Jira API token](https://id.atlassian.com/manage-profile/security/api-tokens).
 
-2. **Credentials**
-   - Create an API token: [Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
-   - Copy [.env.example](./.env.example) to `.env` and fill in your Jira (and optional Confluence) values.
+```bash
+git clone https://github.com/agrim1989/git-jira-integration.git
+cd git-jira-integration
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env    # then add your own values
+uvicorn app.main:app --reload --port 8000
+```
 
-3. **Cursor**
-   - Copy the contents of [cursor-mcp-atlassian-config.json](./cursor-mcp-atlassian-config.json) into `~/.cursor/mcp.json` under `mcpServers`, or add the server via **Settings → Tools & MCP**.
-   - Replace placeholder URLs and tokens with your real values.
-   - Restart Cursor and try in chat: *"Find my Jira issues"* or *"Get issue PROJ-123"*.
+- Web UI: http://localhost:8000/ui/
+- API docs: http://localhost:8000/docs
 
-## REST API (FastAPI)
+> **Security:** this is a local development tool. The API has no login, so don't expose it to a network or deploy it publicly. It never returns saved tokens, rejects requests from other websites, and answers only to `localhost` and `127.0.0.1` unless you set `ALLOWED_HOSTS`.
 
-The `app/` directory contains a FastAPI service that: (1) fetches tickets from Jira, (2) lets users ask for a solution for a ticket, and (3) passes ticket data to any MCP server for a solution. See [API_README.md](./API_README.md) for endpoints and configuration. Use `mcp_stub_server.py` to test without an LLM.
+## Configuration
 
-## Files
+| Variable | Needed for |
+| :--- | :--- |
+| `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN` | All Jira features |
+| `GROQ_API_KEY`, `GROQ_MODEL` | AI solutions and code generation |
+| `GITHUB_TOKEN`, `GITHUB_DEFAULT_REPO_URL` | Branches and pull requests |
+| `ALLOWED_HOSTS` | Host names the API answers to (default `localhost,127.0.0.1`) |
+| `MCP_SERVERS_JSON`, `DEFAULT_MCP_SERVER_KEY` | Solutions from an MCP server instead of Groq |
 
-| File | Purpose |
-|------|--------|
-| [SETUP_GUIDE.md](./SETUP_GUIDE.md) | Full setup and "invoke agent" explanation |
-| [API_README.md](./API_README.md) | REST API docs: fetch tickets, solution, MCP integration |
-| [cursor-mcp-atlassian-config.json](./cursor-mcp-atlassian-config.json) | Cursor MCP config (uvx) |
-| [cursor-mcp-atlassian-docker.json](./cursor-mcp-atlassian-docker.json) | Cursor MCP config (Docker) |
-| [.env.example](./.env.example) | Example env for Jira/Confluence and MCP API |
-| [mcp_stub_server.py](./mcp_stub_server.py) | Stub MCP server with `generate_solution` tool (for API testing) |
+See [.env.example](.env.example) for the format.
 
-## Note
+## Use the MCP servers in Cursor
 
-**uv/uvx** was not detected on this machine. You can:
+Copy the servers from [cursor-mcp-config.json](cursor-mcp-config.json) into `~/.cursor/mcp.json`. Replace `python` and the script paths with absolute paths to your virtual environment and this folder, add your credentials, and restart Cursor.
 
-- **Install uv** (recommended): `curl -LsSf https://astral.sh/uv/install.sh | sh`, then use `cursor-mcp-atlassian-config.json`.
-- **Use Docker**: ensure Docker is installed and use `cursor-mcp-atlassian-docker.json` in Cursor's MCP config.
+| Server | Tools |
+| :--- | :--- |
+| `custom-jira` | `get_issue`, `search_issues`, `add_comment`, `create_issue`, `update_issue` |
+| `custom-github` | `github_create_pull_request`, `github_check_pr_exists`, `git_commit_and_push_changes` |
+
+To use the community [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) server instead, which also covers Confluence, follow the [setup guide](SETUP_GUIDE.md).
+
+## Main endpoints
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/tickets` | List tickets with JQL |
+| `POST` | `/tickets/{ticket_id}/solution` | Generate a solution |
+| `POST` | `/tickets/{ticket_id}/solution/post-to-jira` | Generate a solution and post it to Jira |
+| `POST` | `/tickets/{ticket_id}/github-flow` | Generate code and open a pull request |
+| `POST` | `/mcp/solution` | Ask a chosen MCP server for a solution |
+
+The [API guide](API_README.md) covers request bodies and responses.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests run offline and need no credentials. They start the MCP servers and talk to them over stdio.
+
+## Project structure
+
+```
+app/                  FastAPI service: routers, Jira, GitHub, Git, Groq, and MCP clients
+custom_mcp_servers/   Jira and GitHub MCP servers
+static/               Web UI
+tests/                Offline tests
+mcp_stub_server.py    Stub MCP server for trying the API without an LLM
+```
+
+## Known limitations
+
+- `POST /tickets/{ticket_id}/code-review` depends on a reviewer module that isn't in this repository, so it doesn't work yet.
+- The ticket-to-pull-request flow doesn't generate tests. Review generated code before merging it.
+
+## License
+
+[MIT](LICENSE)

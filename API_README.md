@@ -14,9 +14,8 @@ FastAPI REST API that:
 | GET | `/tickets/{ticket_id}` | Get one ticket (e.g. PROJ-123) |
 | POST | `/tickets/{ticket_id}/solution` | Ask for a solution for a ticket (Groq or default MCP server) |
 | POST | `/tickets/{ticket_id}/solution/post-to-jira` | Generate plan + solution, post as comment; for Story/Epic also create sub-tasks from suggested list |
-| POST | `/tickets/{ticket_id}/github-flow` | Branch (name = Jira ID), AI code + tests, push, open PR, post PR link to Jira for review |
+| POST | `/tickets/{ticket_id}/github-flow` | Branch (name = Jira ID), AI code, push, open PR, post PR link to Jira for review |
 | GET | `/tickets/{ticket_id}/pr` | Get PR URL for this ticket's branch (if a PR exists) |
-| POST | `/tickets/{ticket_id}/code-review` | Find PR for Jira ID, run AI code review on diff, post review as comment on the PR |
 | POST | `/mcp/solution` | Pass ticket to a chosen MCP server and get solution |
 
 ## 1. Fetch tickets
@@ -35,31 +34,24 @@ FastAPI REST API that:
   The API generates an **approach plan**, **solution**, and for **Story or Epic** a **Suggested sub-tasks** list (using Groq or MCP). It then **posts the solution as a comment** on the ticket. If the ticket is a **Story or Epic**, it **creates sub-tasks** in Jira from the suggested list.  
   Response: `ticket_id`, `solution`, `comment_id`, `comment_url`, `created_subtask_keys` (e.g. `["PROJ-124", "PROJ-125"]`), `success`.
 
-## 3. GitHub flow (branch, AI code + tests, PR, Jira review link)
+## 3. GitHub flow (branch, AI code, PR, Jira review link)
 
 - **POST /tickets/{ticket_id}/github-flow**  
   Body: `{ "repo_url": "https://github.com/owner/repo.git", "language": "python", "test_framework": "pytest", "question": "..." }`  
   - `repo_url` (optional): override `GITHUB_DEFAULT_REPO_URL`.  
-  - `language` (required): e.g. `python`, `typescript` (code and tests are generated in this language).  
-  - `test_framework` (optional): e.g. `pytest`, `jest`; defaults from language if omitted.  
+  - `language` (required): e.g. `python`, `typescript` (code is generated in this language).  
+  - `test_framework` (optional): accepted but currently unused; test generation is disabled, so `test_commit_sha` is always `null`.  
   - `question` (optional): passed to solution generation.  
 
-  The API (1) fetches the ticket and generates a solution (Groq), (2) clones the repo and creates a branch named after the Jira ID (e.g. `PROJ-123`), (3) generates implementation files and applies them, commits and pushes, (4) generates test files, commits and pushes, (5) creates a Pull Request and posts the PR link as a Jira comment for review.  
+  The API (1) fetches the ticket and generates a solution (Groq), (2) clones the repo and creates a branch named after the Jira ID (e.g. `PROJ-123`), (3) generates implementation files and applies them, commits and pushes, (4) creates a Pull Request and posts the PR link as a Jira comment for review.  
   Requires `GITHUB_TOKEN` (repo scope) and either `GITHUB_DEFAULT_REPO_URL` or `repo_url` in the body.  
   Response: `ticket_id`, `branch`, `commit_sha`, `test_commit_sha`, `pr_url`, `jira_comment_id`, `jira_comment_url`, `success`, `error` (if partial failure).  
   If the branch already exists on the remote, returns **409** (use a different ticket or delete the branch).
 
-## 3b. Code review for a ticket's PR
+## 3b. Find a ticket's PR
 
 - **GET /tickets/{ticket_id}/pr**  
   Returns `{ "pr_url": "..." }` if a GitHub PR exists for the branch named after the ticket (e.g. `PROJ-123`). Otherwise `pr_url` is `null`.
-
-- **POST /tickets/{ticket_id}/code-review**  
-  When a code review is requested for a Jira ticket: (1) finds the open PR for that ticket's branch, (2) runs an AI code review on the PR diff (Groq), (3) posts the review as a comment on the PR.  
-  Body (optional): `{ "repo_url": "https://github.com/owner/repo.git", "base_branch": "main" }`.  
-  Requires `GITHUB_TOKEN`, `GITHUB_DEFAULT_REPO_URL`, and `GROQ_API_KEY`.  
-  Returns `ticket_id`, `pr_url`, `review_posted`, `review_url`.  
-  If no PR exists for the ticket, returns **404**.
 
 ## 4. User asks solution for a ticket (no Jira update)
 
@@ -123,25 +115,18 @@ Run the stub server from the repo root so `python mcp_stub_server.py` works (or 
 ## Run the API
 
 ```bash
-cd /path/to/jira_mcp_integration
+git clone https://github.com/agrim1989/git-jira-integration.git
+cd git-jira-integration
 python -m venv .venv
 source .venv/bin/activate   # or .venv\Scripts\activate on Windows
 pip install -r requirements.txt
 cp .env.example .env
 # Edit .env with your Jira and MCP settings
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --port 8000
 ```
 
 - Docs: http://localhost:8000/docs  
 - Health: http://localhost:8000/health  
-
-## PR Manager MCP (validate, review, post comments on GitHub)
-
-`mcp_pr_manager.py` is an MCP server that acts as a **Project Manager / Team Leader**: it validates a PR (optional test run), runs an AI code review, and **posts the review plus inline code comments** on the GitHub PR.
-
-- **Tool**: `validate_review_and_comment_on_pr(repo_url, branch_name, base_branch="main", run_tests=False, test_command="pytest", post_to_github=True, token=None)`
-- **Flow**: Resolves the open PR for the branch → optionally runs tests and includes output in the review → runs Groq-based structured review (summary + inline comments per file/line) → submits the review to GitHub with a summary body and inline comments on the relevant lines.
-- **Requires**: `GROQ_API_KEY`, and `GITHUB_TOKEN` (when `post_to_github=True`). Add the server to Cursor/IDE MCP config (e.g. `cursor-mcp-config.json`) as `pr-manager`.
 
 ## Stub MCP server (testing without an LLM)
 
