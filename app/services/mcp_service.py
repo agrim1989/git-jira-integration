@@ -33,7 +33,7 @@ def _get_server_config(mcp_server_key: str | None):
 
 def _extract_text_from_result(result) -> str:
     """Extract text from MCP CallToolResult content (list of ContentBlock)."""
-    if result.is_error:
+    if result.isError:
         return f"Error from MCP tool: {result.content}"
     parts = []
     for block in result.content or []:
@@ -74,7 +74,7 @@ async def call_mcp_solution(
     )
 
     async with stdio_client(server_params) as (read_stream, write_stream):
-        session = ClientSession(read_stream, write_stream)
-        await session.initialize()
-        result = await session.call_tool(name, args)
-        return _extract_text_from_result(result)
+        async with ClientSession(read_stream, write_stream) as session:
+            await session.initialize()
+            result = await session.call_tool(name, args)
+            return _extract_text_from_result(result)
